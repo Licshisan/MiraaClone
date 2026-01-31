@@ -1,98 +1,205 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import AudioCard from "@/components/AudioCard";
+import SlideUpModal, { SlideUpModalHandles } from "@/components/ImportModal";
+import { RecordItem, Section } from "@/constants/types";
+import { Ionicons } from "@expo/vector-icons";
+import { File, Paths } from "expo-file-system";
+import { useFonts } from "expo-font";
+import { useFocusEffect, useRouter } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import React, { useEffect, useRef, useState } from "react";
+import { Animated, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { MenuProvider } from "react-native-popup-menu";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+SplashScreen.preventAutoHideAsync();
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const insets = useSafeAreaInsets();
+  const scrollY = useRef(new Animated.Value(0)).current;
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const [bgColor, setBgColor] = useState("#f8faef");
+  const router = useRouter();
+  const modalRef = useRef<SlideUpModalHandles>(null);
+
+  const [sections, setSection] = useState<Section[]>([]);
+  scrollY.addListener(({ value }) => {
+    setBgColor(value > 60 ? "#eef0e5" : "#f8faef");
+  });
+
+  const [loaded, error] = useFonts({
+    "Nunito-Black": require("../../assets/fonts/Nunito-Black.ttf"),
+  });
+
+  const organizeIntoSections = (records: RecordItem[]): Section[] => {
+    // 1. 按日期分组
+    const groups: Record<string, RecordItem[]> = {};
+
+    records.forEach((item) => {
+      const dateObj = new Date(item.date); // item.date 现在是时间戳
+      const dateStr = dateObj.toISOString().split("T")[0]; // 转成 YYYY-MM-DD
+      if (!groups[dateStr]) {
+        groups[dateStr] = [];
+      }
+      groups[dateStr].push(item);
+    });
+
+    // 2. 按日期降序排序（新日期靠前）
+    const sortedDates = Object.keys(groups).sort((a, b) => (a < b ? 1 : -1));
+
+    // 3. 构造 Section[]
+    const sections: Section[] = sortedDates.map((dateStr) => {
+      // 对每个 Section 内的数据按时间戳降序排列
+      const sortedData = groups[dateStr].sort((a, b) => b.date - a.date);
+
+      return {
+        title: dateStr,
+        data: sortedData,
+      };
+    });
+
+    return sections;
+  };
+
+  const loadRecords = () => {
+    try {
+      let json = null;
+      if (typeof window !== "undefined" && window.localStorage) {
+        json = localStorage.getItem(`records.json`);
+      } else {
+        const file = new File(Paths.document, `records.json`);
+        if (file.exists) {
+          json = file.textSync();
+        }
+      }
+      const records: RecordItem[] = json ? JSON.parse(json) : [];
+      setSection(organizeIntoSections(records));
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  useFocusEffect(React.useCallback(loadRecords, []));
+
+  useEffect(() => {
+    if (loaded || error) {
+      SplashScreen.hideAsync();
+    }
+  }, [loaded, error]);
+
+  if (!loaded && !error) {
+    return null;
+  }
+
+  const logoSize = scrollY.interpolate({
+    inputRange: [0, 60],
+    outputRange: [80, 24],
+    extrapolate: "clamp",
+  });
+
+  const translateY = scrollY.interpolate({
+    inputRange: [0, 60],
+    outputRange: [24, 0],
+    extrapolate: "clamp",
+  });
+
+  const headerHight = scrollY.interpolate({
+    inputRange: [0, 60],
+    outputRange: [140, 80],
+    extrapolate: "clamp",
+  });
+
+  return (
+    <MenuProvider>
+      <View style={[styles.container, { paddingTop: insets.top, backgroundColor: bgColor }]}>
+        {/* Header */}
+        <Animated.View style={[styles.header, { height: headerHight }]}>
+          <Animated.Text style={[styles.logo, { fontSize: logoSize, transform: [{ translateY }] }]}>
+            Miraa
+          </Animated.Text>
+          <View style={styles.headerActions}>
+            <TouchableOpacity onPress={() => router.push({ pathname: "/search" })}>
+              <Ionicons name="search" size={20} color="#042300" />
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.addButton} onPress={() => modalRef.current?.open()}>
+              <Ionicons name="add" size={24} color="#042300" />
+            </TouchableOpacity>
+          </View>
+        </Animated.View>
+
+        {/* List */}
+        <Animated.SectionList
+          sections={sections}
+          style={styles.sectionList}
+          contentContainerStyle={styles.sectionContainer}
+          showsVerticalScrollIndicator={false}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <AudioCard item={item} onUpdate={loadRecords} />}
+          renderSectionHeader={({ section: { title } }) => <Text style={styles.sectionTitle}>{title}</Text>}
+          stickySectionHeadersEnabled={false}
+          ListEmptyComponent={<Text style={styles.emptyText}>暂无记录</Text>}
+          scrollEventThrottle={16}
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: false })}
+        />
+
+        {/* Popup */}
+        <SlideUpModal ref={modalRef} />
+      </View>
+    </MenuProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+
+  /* Header */
+  header: {
+    padding: 20,
+    paddingBottom: 10,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  logo: {
+    fontFamily: "Nunito-Black",
+    color: "#1b1d12",
+    textAlignVertical: "bottom",
+    alignSelf: "flex-end",
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignSelf: "flex-start",
+    alignItems: "center",
+    gap: 20,
+  },
+  addButton: {
+    backgroundColor: "#c0f28f",
+    borderRadius: 20,
+    padding: 8,
+  },
+
+  /* List */
+  sectionList: {
+    backgroundColor: "#f8faef",
+    flex: 1,
+  },
+  sectionContainer: {
+    padding: 20,
+    minHeight: 1200,
+    paddingBottom: 200,
+  },
+  sectionTitle: {
+    padding: 8,
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#586f46",
+  },
+  emptyText: {
+    textAlign: "center",
+    fontSize: 16,
+    marginVertical: 10,
+    color: "#666",
   },
 });
